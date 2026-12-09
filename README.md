@@ -33,8 +33,8 @@ git switch -c feat/container-di-scan origin/main
 | 成员 | 工作与 Issue | 建议分支 |
 |---|---|---|
 | A 黄钧（组长） | [#1 注册、查找、依赖注入与组件扫描](https://github.com/shmzl1/minispring-project/issues/1)；最终合并和打包 | feat/container-di-scan |
-| B | [#2 AOP、访问统计与场地登记](https://github.com/shmzl1/minispring-project/issues/2) | feat/aop-metrics-venue |
-| C | [#3 作用域、生命周期、借阅成功事件与短信适配](https://github.com/shmzl1/minispring-project/issues/3) | feat/scope-lifecycle-notification |
-| D | [#4 图书借还与命令队列](https://github.com/shmzl1/minispring-project/issues/4) | feat/library-workflow-commands |
+| B 刘子恒 | [#2 AOP、访问统计与场地登记](https://github.com/shmzl1/minispring-project/issues/2) | feat/aop-metrics-venue |
+| C 唐丞杰 | [#3 作用域、生命周期、借阅成功事件与短信适配](https://github.com/shmzl1/minispring-project/issues/3) | feat/scope-lifecycle-notification |
+| D 吴越 | [#4 图书借还与命令队列](https://github.com/shmzl1/minispring-project/issues/4) | feat/library-workflow-commands |
 
 按功能完成情况向 main 提 PR 并关联 Issue；依赖组件合入后运行对应集成测试。包名、接口归属、创建与发布顺序及逐项验收预期见[阶段一设计与测试计划](docs/design-test-plan.md)。
