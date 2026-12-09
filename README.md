@@ -1,6 +1,6 @@
 # MiniSpring 综合大作业
 
-本项目包含容器、两个内存业务应用及独立测试模块。初始 main 提供可编译的协作接口、运行时注解及数据类型。实现范围为任务书全部必做内容、选做 A 命令模式及选做 B 组件自动扫描。
+本项目包含容器、两个内存业务应用及独立测试模块。A 的实现支持按名称或类型获取 Bean、按构造器参数注入依赖，以及扫描编译目录中的组件。项目范围为任务书全部必做内容、选做 A 命令模式及选做 B 组件自动扫描。
 
 | 模块 | 用途 | Maven 依赖 |
 |---|---|---|
@@ -18,16 +18,22 @@ mvn -version
 mvn clean verify
 ```
 
-**初始化实测（2026-12-09）**：Windows 11，Maven 3.9.16 实际使用 JetBrains JDK 21.0.10。父工程及四个子模块全部 SUCCESS，最终 BUILD SUCCESS。四个子模块的 Surefire 均报告 No tests to run，实际执行 0 项。当前只有共享契约，业务演示、验收测试与相应运行命令在实现合入后补齐。
+**容器与扫描验收。** Windows 11、Maven 3.9.16、JetBrains JDK 21.0.10 下，`mvn clean verify` 构建父工程和四个子模块成功。容器注入测试 10 项、组件扫描测试 4 项，失败、错误、跳过均为 0。独立运行 A 的测试可用以下 PowerShell 命令。
+
+```powershell
+mvn -pl minispring-tests -am "-Dtest=ContainerInjectionTest,ComponentScanningTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+```
+
+这两组测试经 MiniApplicationContext 的公开入口验证 T01、T04–T07、异常恢复和选做 B。测试替身接收真实容器创建的目标，执行初始化并返回 JDK 代理，用于比较扫描与显式注册的行为。真实的生命周期、拦截器和统计装饰器随 B、C 的实现合入后集成验证。业务演示命令随两个 demo 的实现补齐。
 
 ## 从共同 main 开发
 
-取得私有仓库访问权后克隆，从 origin/main 建自己的分支。以下以 A 为例，B、C、D 将最后一条的分支名替换为表中对应名称。
+取得私有仓库访问权后克隆，从 origin/main 建自己的分支。以下以 B 首次建分支为例。
 
 ```powershell
 git clone https://github.com/shmzl1/minispring-project.git
 cd minispring-project
-git switch -c feat/container-di-scan origin/main
+git switch -c feat/aop-metrics-venue origin/main
 ```
 
 | 成员 | 工作与 Issue | 建议分支 |
