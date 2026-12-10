@@ -2,12 +2,15 @@ package edu.course.tests;
 
 import edu.course.minispring.BeanDefinition;
 import edu.course.minispring.DefaultScopedBeans;
+import edu.course.minispring.JdkProxyFactory;
 import edu.course.minispring.ProxyFactory;
 import edu.course.minispring.ScopeType;
 import edu.course.minispring.annotation.Destroy;
 import edu.course.minispring.annotation.Init;
+import edu.course.minispring.annotation.Monitored;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,43 +18,50 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class ScopedBeansTest {
     private static final ProxyFactory NO_PROXY = target -> target;
 
     @Test
-    void singletonReusesFinalReferenceAndDestroysTheTarget() {
+    void singletonCachesTheJdkProxyAndDestroysTheTarget() {
         List<String> trace = new ArrayList<>();
         var definition = new BeanDefinition("service", LifecycleBean.class, ScopeType.SINGLETON);
-        var finalReference = new Object();
+        var proxies = new JdkProxyFactory();
 
         try (var scopes = new DefaultScopedBeans()) {
             Object first = scopes.get(definition, () -> new LifecycleBean("service", trace, false), target -> {
+                assertEquals(List.of("construct service", "init service"), trace);
                 trace.add("wrap service");
-                assertEquals(List.of("construct service", "init service", "wrap service"), trace);
-                return finalReference;
+                return proxies.wrapIfNeeded(target);
             });
             Object second = scopes.get(definition, () -> fail("Singleton was constructed twice"),
                     target -> fail("Singleton was wrapped twice"));
 
-            assertSame(finalReference, first);
+            assertTrue(Proxy.isProxyClass(first.getClass()));
             assertSame(first, second);
+            assertEquals("service", ((BeanView) first).name());
         }
 
         assertEquals(List.of("construct service", "init service", "wrap service", "destroy service"), trace);
     }
 
     @Test
-    void prototypeCreatesAndInitializesASeparateTargetForEachRequest() {
+    void prototypeCreatesSeparateJdkProxiesAndInitializesEachTarget() {
         List<String> trace = new ArrayList<>();
         var definition = new BeanDefinition("request", LifecycleBean.class, ScopeType.PROTOTYPE);
+        var proxies = new JdkProxyFactory();
 
         try (var scopes = new DefaultScopedBeans()) {
-            Object first = scopes.get(definition, () -> new LifecycleBean("first", trace, false), NO_PROXY);
-            Object second = scopes.get(definition, () -> new LifecycleBean("second", trace, false), NO_PROXY);
+            Object first = scopes.get(definition, () -> new LifecycleBean("first", trace, false), proxies);
+            Object second = scopes.get(definition, () -> new LifecycleBean("second", trace, false), proxies);
 
+            assertTrue(Proxy.isProxyClass(first.getClass()));
+            assertTrue(Proxy.isProxyClass(second.getClass()));
             assertNotSame(first, second);
+            assertEquals("first", ((BeanView) first).name());
+            assertEquals("second", ((BeanView) second).name());
         }
 
         assertEquals(List.of("construct first", "init first", "construct second", "init second"), trace);
@@ -113,7 +123,11 @@ class ScopedBeansTest {
                 "destroy recovered"), trace);
     }
 
-    static final class LifecycleBean {
+    public interface BeanView {
+        String name();
+    }
+
+    static final class LifecycleBean implements BeanView {
         private final String name;
         private final List<String> trace;
         private final boolean failOnDestroy;
@@ -128,6 +142,12 @@ class ScopedBeansTest {
         @Init
         public void initialize() {
             trace.add("init " + name);
+        }
+
+        @Override
+        @Monitored
+        public String name() {
+            return name;
         }
 
         @Destroy
