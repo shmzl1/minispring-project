@@ -19,9 +19,7 @@ public final class DefaultScopedBeans implements ScopedBeans {
 
     @Override
     public Object get(BeanDefinition definition, Supplier<Object> constructTarget, ProxyFactory proxies) {
-        if (closed) {
-            throw new IllegalStateException("Bean scopes are closed");
-        }
+        requireOpen();
         Scope scope = switch (definition.scope()) {
             case SINGLETON -> singletonScope;
             case PROTOTYPE -> prototypeScope;
@@ -37,22 +35,53 @@ public final class DefaultScopedBeans implements ScopedBeans {
         }
     }
 
-    private static ManagedBean create(
-            BeanDefinition definition, Supplier<Object> constructTarget, ProxyFactory proxies) {
-        Object target = Objects.requireNonNull(constructTarget.get(), "Bean target");
-        invokeCallback(definition.name(), target, Init.class);
-        Object exposed = Objects.requireNonNull(proxies.wrapIfNeeded(target), "Exposed bean");
-        return new ManagedBean(target, exposed);
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("Bean scopes are closed");
+        }
     }
 
-    private static void invokeCallback(String beanName, Object target, Class<? extends Annotation> annotation) {
-        var callbacks = Arrays.stream(target.getClass().getMethods())
+    private ManagedBean create(
+            BeanDefinition definition, Supplier<Object> constructTarget, ProxyFactory proxies) {
+        Object target = Objects.requireNonNull(constructTarget.get(), "Bean target");
+        requireOpen();
+        LifecycleCallback initializer = findCallback(definition.name(), target.getClass(), Init.class);
+        LifecycleCallback destroyer = definition.scope() == ScopeType.SINGLETON
+                ? findCallback(definition.name(), target.getClass(), Destroy.class) : null;
+        invokeCallback(initializer, target);
+        try {
+            requireOpen();
+            Object exposed = Objects.requireNonNull(proxies.wrapIfNeeded(target), "Exposed bean");
+            requireOpen();
+            return new ManagedBean(target, exposed, destroyer);
+        } catch (RuntimeException | Error failure) {
+            try {
+                invokeCallback(destroyer, target);
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (cleanupFailure != failure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+            }
+            throw failure;
+        }
+    }
+
+    private static LifecycleCallback findCallback(
+            String beanName, Class<?> targetType, Class<? extends Annotation> annotation) {
+        String description = "@" + annotation.getSimpleName() + " callback for bean '" + beanName + "'";
+        for (Class<?> type = targetType; type != null; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (!Modifier.isPublic(method.getModifiers()) && method.isAnnotationPresent(annotation)) {
+                    throw new IllegalStateException(description + " must be public: " + method);
+                }
+            }
+        }
+        var callbacks = Arrays.stream(targetType.getMethods())
                 .filter(method -> !method.isBridge() && method.isAnnotationPresent(annotation))
                 .toList();
         if (callbacks.isEmpty()) {
-            return;
+            return null;
         }
-        String description = "@" + annotation.getSimpleName() + " callback for bean '" + beanName + "'";
         if (callbacks.size() > 1) {
             throw new IllegalStateException("Multiple " + description + " methods");
         }
@@ -61,11 +90,20 @@ public final class DefaultScopedBeans implements ScopedBeans {
                 || callback.getParameterCount() != 0 || callback.getReturnType() != void.class) {
             throw new IllegalStateException(description + " must be a public no-argument void instance method");
         }
+        return new LifecycleCallback(callback, description);
+    }
+
+    private static void invokeCallback(LifecycleCallback callback, Object target) {
+        if (callback == null) {
+            return;
+        }
+        Method method = callback.method();
+        String description = callback.description();
         try {
-            if (!callback.canAccess(target) && !callback.trySetAccessible()) {
+            if (!method.canAccess(target) && !method.trySetAccessible()) {
                 throw new IllegalStateException(description + " is inaccessible");
             }
-            callback.invoke(target);
+            method.invoke(target);
         } catch (InvocationTargetException failure) {
             throw new IllegalStateException(description + " failed", failure.getCause());
         } catch (IllegalAccessException failure) {
@@ -73,9 +111,11 @@ public final class DefaultScopedBeans implements ScopedBeans {
         }
     }
 
-    private record ManagedBean(Object target, Object exposed) {}
+    private record LifecycleCallback(Method method, String description) {}
 
-    private static final class SingletonScope implements Scope {
+    private record ManagedBean(Object target, Object exposed, LifecycleCallback destroyer) {}
+
+    private final class SingletonScope implements Scope {
         private final LinkedHashMap<String, ManagedBean> instances = new LinkedHashMap<>();
 
         @Override
@@ -92,9 +132,9 @@ public final class DefaultScopedBeans implements ScopedBeans {
         private void destroyAll() {
             IllegalStateException failures = null;
             try {
-                for (var entry : instances.reversed().entrySet()) {
+                for (ManagedBean bean : instances.reversed().values()) {
                     try {
-                        invokeCallback(entry.getKey(), entry.getValue().target(), Destroy.class);
+                        invokeCallback(bean.destroyer(), bean.target());
                     } catch (RuntimeException failure) {
                         if (failures == null) {
                             failures = new IllegalStateException("Failed to destroy singleton beans", failure);
@@ -112,7 +152,7 @@ public final class DefaultScopedBeans implements ScopedBeans {
         }
     }
 
-    private static final class PrototypeScope implements Scope {
+    private final class PrototypeScope implements Scope {
         @Override
         public Object get(BeanDefinition definition, Supplier<Object> constructTarget, ProxyFactory proxies) {
             return create(definition, constructTarget, proxies).exposed();

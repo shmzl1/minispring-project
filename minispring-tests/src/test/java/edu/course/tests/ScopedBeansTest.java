@@ -106,21 +106,124 @@ class ScopedBeansTest {
     }
 
     @Test
-    void failedProxyCreationLeavesTheSingletonAvailableForRetry() {
+    void failedProxyCreationPreservesTheFailureAndAllowsRetryEvenIfCleanupFails() {
         List<String> trace = new ArrayList<>();
         var definition = new BeanDefinition("retry", LifecycleBean.class, ScopeType.SINGLETON);
         var proxyFailure = new IllegalStateException("proxy failed");
 
         try (var scopes = new DefaultScopedBeans()) {
             var failure = assertThrows(IllegalStateException.class, () -> scopes.get(definition,
-                    () -> new LifecycleBean("failed", trace, false), target -> { throw proxyFailure; }));
+                    () -> new LifecycleBean("unexposed", trace, true), target -> { throw proxyFailure; }));
             assertSame(proxyFailure, failure);
+            assertEquals(1, failure.getSuppressed().length);
+            assertEquals("destroy unexposed failed", failure.getSuppressed()[0].getCause().getMessage());
 
             scopes.get(definition, () -> new LifecycleBean("recovered", trace, false), NO_PROXY);
         }
 
-        assertEquals(List.of("construct failed", "init failed", "construct recovered", "init recovered",
-                "destroy recovered"), trace);
+        assertEquals(List.of("construct unexposed", "init unexposed", "destroy unexposed", "construct recovered",
+                "init recovered", "destroy recovered"), trace);
+    }
+
+    @Test
+    void realProxyRejectionDestroysTheInitializedSingletonExactlyOnce() {
+        List<String> trace = new ArrayList<>();
+        var definition = new BeanDefinition("invalidProxy", InvalidProxyBean.class, ScopeType.SINGLETON);
+
+        try (var scopes = new DefaultScopedBeans()) {
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> scopes.get(definition, () -> new InvalidProxyBean(trace), new JdkProxyFactory()));
+
+            assertTrue(failure.getMessage().contains("must implement an interface"));
+            assertEquals(List.of("init", "destroy"), trace);
+        }
+
+        assertEquals(List.of("init", "destroy"), trace);
+    }
+
+    @Test
+    void closingDuringInitializationDestroysThePendingBeanAndRejectsTheLookup() {
+        List<String> trace = new ArrayList<>();
+        var definition = new BeanDefinition("closesOnInit", ClosingBean.class, ScopeType.SINGLETON);
+
+        try (var scopes = new DefaultScopedBeans()) {
+            var failure = assertThrows(IllegalStateException.class, () -> scopes.get(definition,
+                    () -> new ClosingBean(scopes, trace), target -> fail("Closed scopes must skip proxy creation")));
+
+            assertEquals("Bean scopes are closed", failure.getMessage());
+            assertEquals(List.of("init", "destroy"), trace);
+            assertThrows(IllegalStateException.class,
+                    () -> scopes.get(definition, () -> fail("Closed scopes must skip construction"), NO_PROXY));
+        }
+
+        assertEquals(List.of("init", "destroy"), trace);
+    }
+
+    @Test
+    void privateInitializerIsReportedAsInvalid() {
+        var definition = new BeanDefinition("badInit", PrivateInitializer.class, ScopeType.PROTOTYPE);
+        try (var scopes = new DefaultScopedBeans()) {
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> scopes.get(definition, PrivateInitializer::new, NO_PROXY));
+            assertTrue(failure.getMessage().contains("@Init callback for bean 'badInit' must be public"));
+        }
+    }
+
+    @Test
+    void nonPublicDestroyerIsReportedBeforeInitialization() {
+        var definition = new BeanDefinition("badDestroy", ProtectedDestroyer.class, ScopeType.SINGLETON);
+        try (var scopes = new DefaultScopedBeans()) {
+            var failure = assertThrows(IllegalStateException.class,
+                    () -> scopes.get(definition, ProtectedDestroyer::new, NO_PROXY));
+            assertTrue(failure.getMessage().contains("@Destroy callback for bean 'badDestroy' must be public"));
+        }
+    }
+
+    record InvalidProxyBean(List<String> trace) {
+        @Init
+        public void initialize() {
+            trace.add("init");
+        }
+
+        @Monitored
+        public void work() {}
+
+        @Destroy
+        public void destroy() {
+            trace.add("destroy");
+        }
+    }
+
+    record ClosingBean(DefaultScopedBeans scopes, List<String> trace) {
+        @Init
+        public void initialize() {
+            trace.add("init");
+            scopes.close();
+        }
+
+        @Destroy
+        public void destroy() {
+            trace.add("destroy");
+        }
+    }
+
+    static final class PrivateInitializer {
+        @Init
+        private void initialize() {
+            fail("A private lifecycle callback must not run");
+        }
+    }
+
+    static final class ProtectedDestroyer {
+        @Init
+        public void initialize() {
+            fail("Invalid cleanup should be detected before initialization");
+        }
+
+        @Destroy
+        protected void destroy() {
+            fail("A protected lifecycle callback must not run");
+        }
     }
 
     public interface BeanView {
