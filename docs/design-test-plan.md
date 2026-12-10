@@ -27,13 +27,13 @@
 | 同包 · B/C | B 实现 ProxyFactory（实现类 JdkProxyFactory，无参构造）。C 在原始目标完成初始化后调用 wrapIfNeeded(target)，获取代理或原对象，再保存成功单例的两个引用。 |
 | core · `edu.course.minispring.annotation` | A 维护 @Qualifier、@Component；B 维护 @Monitored；C 维护 @Init、@Destroy。均为运行时注解。 |
 | venue · `edu.course.venue` | B 实现 VenueOperations 的 reserve 和 getRegisteredCount。场地模块独立装配本模块的模拟通知实现。 |
-| library · `edu.course.library` | D 维护 LibraryOperations、BorrowerType，C 维护 BorrowEventPublisher、BorrowSucceededEvent 与 NoticeSender。publish 接收 borrowerId、borrowerType、bookId、loanDays。D 在成功写入记录后调用一次；C 同步通知并审计，测试以 borrowerId 作为模拟收件人。 |
+| library · `edu.course.library` | D 维护 LibraryOperations、BorrowerType，C 维护 BorrowEventPublisher、BorrowSucceededEvent 与 NoticeSender。D 在成功写入记录后调用一次 `publish(BorrowSucceededEvent)`。事件携带 borrowerId、borrowerType、bookId、loanDays。C 同步通知并审计，测试以 borrowerId 作为模拟收件人。 |
 | tests · `edu.course.tests` | 各成员在 minispring-tests/src/test/java 下用独立的 *Test 类编写对应编号的用例。可用接口替身独立测试，跨模块装配待相关 PR 合入后运行。 |
 
 ## 执行模型
 
 1. A 的 register 或 scan 在 NEW 状态向同一注册表写入定义。start 转 RUNNING。首次外部 getBean 经 B 的统计装饰器进入底层工厂，选定义后进入 C 的作用域；命中单例时直接返回最终引用。
-2. 缓存未命中时，A 的创建回调记录路径、读取唯一 public 构造器，递归解析各参数并构造目标。A→B→A 报完整路径，finally 恢复路径；C 在回调成功后执行原始目标的 @Init，再生成代理，最后登记成功单例。prototype 每次执行创建流程。
+2. 缓存未命中时，A 的创建回调记录路径、读取唯一 public 构造器，递归解析各参数并构造目标。A→B→A 报完整路径，finally 恢复路径。C 校验受管回调签名，在原始目标上执行 @Init，再生成代理并登记成功单例。若初始化已成功，但代理创建失败或作用域在创建中关闭，立即销毁待登记的单例并报告原错误。prototype 每次执行创建流程。
 3. 每次代理调用独立推进 MethodInvocation。被监控的借阅实现依次经过日志进入、开始计时、模板调用状态对象及借期策略、写记录和发布事件、结束计时、日志退出。通知监听器通过 NoticeSender 调模拟邮件或短信适配器。业务抛异常时两层 finally 执行，调用者收到原异常。
 4. close 进入关闭状态，逆序对已成功创建的单例原始目标调用 @Destroy，个别失败继续并报告。清除引用，再次 close 安全；prototype 的释放归调用方。
 
