@@ -1,0 +1,70 @@
+# 刘子恒 · Issue #2 交付说明
+
+实现范围为 MiniSpring 的方法增强、Bean 访问统计和场地登记。对接 A 的容器工厂、C 的作用域管理，验收对应 T09–T14 和 V01–V02。[Issue #2](https://github.com/shmzl1/minispring-project/issues/2)
+
+## 模式与关键方法
+
+| 模式 | 入口 | 实现与取舍 |
+|---|---|---|
+| 代理 | `JdkProxyFactory.wrapIfNeeded` | 检查实现类上的 `@Monitored`，只拦截经业务接口调用的匹配方法。通过接口注入增强后的引用，无接口的受监控 Bean 在创建时给出明确错误。 |
+| 责任链 | `MethodInvocation.proceed` | 每次受监控调用建立一个调用对象。日志拦截器包住计时拦截器，分别在 `finally` 输出退出和耗时。反射调用直接抛出目标方法的原异常。 |
+| 装饰器 | `MetricsBeanFactory.getBean` 与 `getBeanAccessStats` | 两个公开查找入口共用计数逻辑。按完成结果更新一次，快照满足总数等于成功数加失败数。把装饰器安装在容器的外部入口，递归依赖由底层工厂处理。 |
+
+`VenueDemo.registerBeans` 注册 `emailNotice` 与 `venueService` 两个单例。`VenueService.reserve` 保存 `活动编号:场地`，把同一条回执交给 `@Qualifier("emailNotice")` 选中的模拟邮件发送器并返回给调用方。
+
+## 复现与实测
+
+2026-12-09 使用 Temurin JDK 21.0.12.1、Maven 3.9.16 执行 `mvn -o clean verify`。本分支独立构建成功，6 项通过，依赖真实容器和作用域的 3 项集成测试跳过。隔离目录加入容器分支 `7b1660d` 和作用域分支 `8c24bb4` 后重新执行，32 项全部通过，失败、错误和跳过均为 0。JUnit 报告位于 `minispring-tests/target/surefire-reports`。
+
+```text
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.029 s -- in edu.course.tests.VenueContainerIntegrationTest
+Tests run: 32, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+```
+
+只运行本项的四个测试类可用以下命令。集成用例在两个依赖实现可用时自动执行。
+
+```powershell
+mvn -pl minispring-tests -am "-Dtest=JdkProxyFactoryTest,MetricsBeanFactoryTest,VenueServiceTest,VenueContainerIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+```
+
+| 用例 | 实测结果 |
+|---|---|
+| T09、T10 | 正常和异常路径均按 `log-enter → timer-start → target → timer-end → log-exit` 执行，目标每次调用一次，调用方收到同一异常对象。另覆盖未标注实现方法和受监控 Bean 无接口。 |
+| T11 | 接口注入得到代理，具体实现类查找报类型错误。 |
+| T12、T13 | 两次成功和一次失败得到 `3/2/1`。真实容器递归装配时只统计外层请求，单例复用代理，prototype 每次返回新的代理。 |
+| T14、V01–V02 | 登记 `A-801` 到 `教学楼 201` 后记录数为 `1`，回执为 `场地已登记:A-801:教学楼 201`，模拟邮件给小林发送一次。按名和经接口注入获得同一单例代理。 |
+
+两个依赖实现合入后，完成 Maven 构建，在项目根目录保存以下 `VenueExample.java`。
+
+```java
+import edu.course.minispring.*;
+import edu.course.venue.*;
+
+class VenueExample {
+    public static void main(String[] args) {
+        try (Context context = new MiniApplicationContext(new DefaultScopedBeans(), new JdkProxyFactory(),
+                MetricsBeanFactory::new, MetricsBeanFactory::getBeanAccessStats)) {
+            VenueDemo.registerBeans(context);
+            context.start();
+            VenueOperations venue = context.getBean(VenueOperations.class);
+            System.out.println(venue.reserve("A-801", "教学楼 201", "小林"));
+            System.out.println(venue.getRegisteredCount());
+            System.out.println(venue == context.getBean("venueService"));
+            System.out.println(context.getBeanAccessStats());
+        }
+    }
+}
+```
+
+```powershell
+java --class-path "minispring-core/target/classes;demo-venue/target/classes" VenueExample.java
+```
+
+实际输出了给小林的模拟邮件、回执 `场地已登记:A-801:教学楼 201`、登记数 `1`、单例引用比较结果 `true`，以及 `BeanAccessStats[totalRequests=2, successfulRequests=2, failedRequests=0]`。
+
+## 个人总结
+
+这项任务的重点是把增强与统计放在两个不同的边界。代理处理一次业务方法调用的日志和耗时，统计装饰器处理一次外部 Bean 请求。在组装后的容器里用真实代理验证接口注入、单例身份和递归依赖计数，使容器、作用域和业务的交接都有测试证据。
+
+本项交付覆盖 Issue #2 的三种模式、场地登记和 T09–T14 全部验收编号。小组贡献率由最终汇总时依据各成员的实际交付核算。
