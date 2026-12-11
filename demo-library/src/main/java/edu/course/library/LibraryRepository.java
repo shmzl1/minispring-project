@@ -29,9 +29,8 @@ public final class LibraryRepository {
         return state;
     }
 
-    void saveBorrowing(BorrowRecord record) {
-        String bookId = record.bookId();
-        books.put(bookId, stateOf(bookId).borrow());
+    void saveBorrowing(BorrowRecord record, BookState nextState) {
+        books.put(record.bookId(), nextState);
         records.add(record);
     }
 

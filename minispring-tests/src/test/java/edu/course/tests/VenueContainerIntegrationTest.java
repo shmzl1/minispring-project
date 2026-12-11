@@ -1,20 +1,18 @@
 package edu.course.tests;
 
 import edu.course.minispring.BeanAccessStats;
-import edu.course.minispring.BeanFactory;
 import edu.course.minispring.Context;
+import edu.course.minispring.DefaultScopedBeans;
 import edu.course.minispring.JdkProxyFactory;
 import edu.course.minispring.MetricsBeanFactory;
-import edu.course.minispring.ProxyFactory;
+import edu.course.minispring.MiniApplicationContext;
 import edu.course.minispring.ScopeType;
-import edu.course.minispring.ScopedBeans;
 import edu.course.venue.EmailNoticeSender;
 import edu.course.venue.NoticeSender;
 import edu.course.venue.VenueDemo;
 import edu.course.venue.VenueOperations;
 import edu.course.venue.VenueService;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 
@@ -22,8 +20,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -31,14 +33,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@EnabledIf(value = "containerIsAvailable", disabledReason = "Requires the container and scope implementations")
 class VenueContainerIntegrationTest {
-    private static final String CONTEXT = "edu.course.minispring.MiniApplicationContext";
-    private static final String SCOPES = "edu.course.minispring.DefaultScopedBeans";
-
     @Test
-    void t11AndT13ExternalLookupInjectsAProxyAndCountsOnlyTheOuterRequest() throws ReflectiveOperationException {
-        try (Context context = newContext()) {
+    void t11AndT13ExternalLookupInjectsAProxyAndCountsOnlyTheOuterRequest() {
+        try (Context context = new MiniApplicationContext()) {
             VenueDemo.registerBeans(context);
             context.register("venueClient", VenueClient.class, ScopeType.SINGLETON);
             assertThrows(IllegalStateException.class, () -> context.getBean(VenueClient.class));
@@ -56,8 +54,8 @@ class VenueContainerIntegrationTest {
     }
 
     @Test
-    void t13PrototypeLookupsCountSeparatelyAndKeepDistinctProxies() throws ReflectiveOperationException {
-        try (Context context = newContext()) {
+    void t13PrototypeLookupsCountSeparatelyAndKeepDistinctProxies() {
+        try (Context context = new MiniApplicationContext()) {
             context.register("emailNotice", EmailNoticeSender.class, ScopeType.SINGLETON);
             context.register("venue", VenueService.class, ScopeType.PROTOTYPE);
             context.start();
@@ -74,10 +72,14 @@ class VenueContainerIntegrationTest {
 
     @Test
     @ResourceLock(Resources.SYSTEM_OUT)
-    void t14UsesQualifiedEmailAndReturnsTheSameSingletonProxy() throws ReflectiveOperationException {
+    void t14V01V02QualifiedEmailAndSingletonProxyRunOnce() {
         var output = new ByteArrayOutputStream();
         PrintStream original = System.out;
-        try (Context context = newContext(); var capture = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+        List<String> trace = new ArrayList<>();
+        var proxies = new JdkProxyFactory(venueLogger(trace));
+        try (Context context = new MiniApplicationContext(new DefaultScopedBeans(), proxies,
+                MetricsBeanFactory::new, MetricsBeanFactory::getBeanAccessStats);
+             var capture = new PrintStream(output, true, StandardCharsets.UTF_8)) {
             VenueDemo.registerBeans(context);
             context.register("alternativeNotice", UnexpectedNotice.class, ScopeType.SINGLETON);
             context.register("venueClient", VenueClient.class, ScopeType.SINGLETON);
@@ -96,31 +98,32 @@ class VenueContainerIntegrationTest {
             }
             assertEquals("场地已登记:A-801:教学楼 201", receipt);
             assertEquals(1, venue.getRegisteredCount());
+            assertEquals(List.of("log-enter", "timer-start", "timer-end", "log-exit"), trace);
             assertEquals(List.of("模拟邮件发送给 小林：" + receipt),
                     output.toString(StandardCharsets.UTF_8).lines().toList());
             assertEquals(new BeanAccessStats(2, 2, 0), context.getBeanAccessStats());
         }
     }
 
-    static boolean containerIsAvailable() {
-        try {
-            ClassLoader loader = VenueContainerIntegrationTest.class.getClassLoader();
-            Class.forName(CONTEXT, false, loader);
-            Class.forName(SCOPES, false, loader);
-            return true;
-        } catch (ClassNotFoundException missingDependency) {
-            return false;
-        }
-    }
+    private static Logger venueLogger(List<String> trace) {
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setUseParentHandlers(false);
+        logger.setLevel(Level.ALL);
+        logger.addHandler(new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                String[] fields = record.getMessage().split(" ");
+                assertEquals("VenueService.reserve", fields[1]);
+                trace.add(fields[0]);
+            }
 
-    private static Context newContext() throws ReflectiveOperationException {
-        // Each feature branch builds from the shared contracts. Use the real implementations when both are present.
-        ScopedBeans scopes = Class.forName(SCOPES).asSubclass(ScopedBeans.class).getConstructor().newInstance();
-        var constructor = Class.forName(CONTEXT).asSubclass(Context.class)
-                .getConstructor(ScopedBeans.class, ProxyFactory.class, Function.class, Function.class);
-        Function<BeanFactory, MetricsBeanFactory> decorate = MetricsBeanFactory::new;
-        Function<MetricsBeanFactory, BeanAccessStats> snapshot = MetricsBeanFactory::getBeanAccessStats;
-        return constructor.newInstance(scopes, new JdkProxyFactory(), decorate, snapshot);
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        });
+        return logger;
     }
 
     public static final class VenueClient {

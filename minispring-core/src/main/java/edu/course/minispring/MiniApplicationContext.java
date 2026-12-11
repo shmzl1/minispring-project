@@ -13,6 +13,11 @@ public final class MiniApplicationContext implements Context {
     private final Supplier<BeanAccessStats> accessStats;
     private State state = State.NEW;
 
+    public MiniApplicationContext() {
+        this(new DefaultScopedBeans(), new JdkProxyFactory(),
+                MetricsBeanFactory::new, MetricsBeanFactory::getBeanAccessStats);
+    }
+
     /** Both lookup and the snapshot use the same decorator instance. */
     public <M extends BeanFactory> MiniApplicationContext(
             ScopedBeans scopes, ProxyFactory proxies,

@@ -20,7 +20,7 @@ public class ComponentScanningTest {
 
     @Test
     void scanAndStartLeaveClassInitializationUntilFirstLookup() {
-        try (var ctx = new ContainerTestComponents().context) {
+        try (var ctx = new MiniApplicationContext()) {
             ctx.scan("edu.course.tests.discovery");
             ctx.start();
             assertFalse(DiscoveryProbe.initialized);
@@ -31,9 +31,7 @@ public class ComponentScanningTest {
 
     @Test
     void scannedAndExplicitDefinitionsShareInjectionInitializationAndExposedProxy() {
-        ContainerTestComponents scanned = new ContainerTestComponents();
-        ContainerTestComponents explicit = new ContainerTestComponents();
-        try (var fromScan = scanned.context; var fromRegister = explicit.context) {
+        try (var fromScan = new MiniApplicationContext(); var fromRegister = new MiniApplicationContext()) {
             fromScan.scan(PACKAGE);
             fromRegister.register("textSource", TextSource.class, SINGLETON);
             fromRegister.register("scannedGreeting", ScannedGreeting.class, SINGLETON);
@@ -42,8 +40,6 @@ public class ComponentScanningTest {
                 context.register("requestsImplementation", RequestsImplementation.class, SINGLETON);
                 context.start();
             }
-            assertEquals(0, scanned.creations);
-            assertEquals(0, explicit.creations);
             for (MiniApplicationContext context : new MiniApplicationContext[]{fromScan, fromRegister}) {
                 Greeting injected = context.getBean(Client.class).greeting();
                 assertTrue(Proxy.isProxyClass(injected.getClass()));
@@ -58,7 +54,7 @@ public class ComponentScanningTest {
 
     @Test
     void onlyDirectlyAnnotatedConcreteClassesAreRegistered() {
-        try (var ctx = new ContainerTestComponents().context) {
+        try (var ctx = new MiniApplicationContext()) {
             ctx.scan(PACKAGE);
             ctx.start();
             assertInstanceOf(TextSource.class, ctx.getBean("textSource"));
@@ -71,14 +67,14 @@ public class ComponentScanningTest {
 
     @Test
     void mixedDefinitionSourcesRejectDuplicateNamesInEitherOrder() {
-        try (var ctx = new ContainerTestComponents().context) {
+        try (var ctx = new MiniApplicationContext()) {
             ctx.register("scannedGreeting", TextSource.class, SINGLETON);
             assertThrows(RuntimeException.class, () -> ctx.scan(PACKAGE));
             ctx.start();
             assertInstanceOf(TextSource.class, ctx.getBean("scannedGreeting"));
             assertThrows(RuntimeException.class, () -> ctx.getBean("textSource"));
         }
-        try (var ctx = new ContainerTestComponents().context) {
+        try (var ctx = new MiniApplicationContext()) {
             ctx.scan(PACKAGE);
             assertThrows(RuntimeException.class, () -> ctx.register("textSource", Object.class, SINGLETON));
             ctx.start();

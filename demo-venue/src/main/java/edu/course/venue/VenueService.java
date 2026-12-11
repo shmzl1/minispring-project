@@ -32,4 +32,8 @@ public final class VenueService implements VenueOperations {
     public int getRegisteredCount() {
         return registrations.size();
     }
+
+    public List<String> getRegistrations() {
+        return List.copyOf(registrations);
+    }
 }
