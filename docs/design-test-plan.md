@@ -30,6 +30,21 @@
 | library · `edu.course.library` | D 维护 LibraryOperations、BorrowerType，C 维护 BorrowEventPublisher、BorrowSucceededEvent 与 NoticeSender。publish 接收 borrowerId、borrowerType、bookId、loanDays。D 在成功写入记录后调用一次；C 同步通知并审计，测试以 borrowerId 作为模拟收件人。 |
 | tests · `edu.course.tests` | 各成员在 minispring-tests/src/test/java 下用独立的 *Test 类编写对应编号的用例。可用接口替身独立测试，跨模块装配待相关 PR 合入后运行。 |
 
+### A 的实现与对接
+
+`MiniApplicationContext` 统一处理注册、扫描、启动、获取和关闭。外部的两种 getBean 都先到统计装饰器，底层工厂检查 RUNNING 状态。递归构造依赖时直接调用底层解析方法，计数可反映调用方实际发起的请求。
+
+`DefaultBeanFactory` 读取定义、跟踪当前创建路径，通过唯一 public 构造器创建注册表指定的类型。按类型查找先选注册实现类，拿到对外引用后再检查是否可赋给请求类型，以便报告具体类与 JDK 代理不兼容的错误。单例身份和销毁顺序交给同一份 ScopedBeans 管理。这样在增加业务类时只需登记定义，代价是构造器和类型问题在首次创建时才能发现。
+
+显式注册和目录扫描都写入 `BeanDefinitionRegistry`。一次扫描中的名称冲突会使整批定义放弃写入，保留扫描前的注册表。扫描器只加载类元数据，构造、初始化和代理都由取用时的同一路径触发。
+
+B、C 的实现合入后，可使用下面的装配表达式。四个参数分别提供作用域、代理、装饰器构造方法和该装饰器的快照方法。组员按原定接口和构造方法实现即可。当前分支的测试在相同位置注入测试替身。
+
+```java
+new MiniApplicationContext(new DefaultScopedBeans(), new JdkProxyFactory(),
+        MetricsBeanFactory::new, MetricsBeanFactory::getBeanAccessStats)
+```
+
 ## 执行模型
 
 1. A 的 register 或 scan 在 NEW 状态向同一注册表写入定义。start 转 RUNNING。首次外部 getBean 经 B 的统计装饰器进入底层工厂，选定义后进入 C 的作用域；命中单例时直接返回最终引用。
