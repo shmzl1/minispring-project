@@ -44,3 +44,17 @@ git switch -c feat/aop-metrics-venue origin/main
 | D 吴越 | [#4 图书借还与命令队列](https://github.com/shmzl1/minispring-project/issues/4) | feat/library-workflow-commands |
 
 按功能完成情况向 main 提 PR 并关联 Issue；依赖组件合入后运行对应集成测试。包名、接口归属、创建与发布顺序及逐项验收预期见[阶段一设计与测试计划](docs/design-test-plan.md)。
+
+## 业务验收
+
+在项目根目录运行与业务对应的 JUnit 测试。
+
+```powershell
+# 场地登记与容器装配
+mvn -pl minispring-tests -am "-Dtest=VenueServiceTest,VenueContainerIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+
+# 借阅事件、邮件与短信
+mvn -pl minispring-tests -am "-Dtest=BorrowNotificationTest,SmsNoticeAdapterTest,LibraryNotificationIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+```
+
+场地容器测试需要 A 的容器和 C 的作用域。图书借阅联调还需要 D 的借阅流程以及 B 的 JDK 代理和统计装饰器。单独检出功能分支时，缺少前置实现的联调用例会在 Surefire 中标为跳过。C 的验收映射和完整联调步骤见[唐丞杰交付说明](docs/tang-chengjie-delivery.md)。
