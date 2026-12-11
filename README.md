@@ -4,9 +4,9 @@ MiniSpring 是一个使用 JDK 21 实现的教学用 IoC/AOP 容器。场地登�
 
 ## 构建与验收
 
-2026-12-11 在 Windows 11 上从合并后的 `origin/main` 干净检出，Maven 3.9.16 使用 JetBrains JDK 21.0.10。运行 `mvn clean verify` 后，父工程和四个子模块均为 `SUCCESS`。Surefire 记录 **43 项执行、43 项通过，失败 0、错误 0、跳过 0**。
+2026-12-11 在 Windows 11、Maven 3.9.16、JetBrains JDK 21.0.10 环境中运行 `mvn clean verify`，父工程和四个子模块均为 `SUCCESS`。Surefire 记录 **43 项执行、43 项通过，失败 0、错误 0、跳过 0**。
 
-在含父 `pom.xml` 的根目录运行。先用 `mvn -version` 确认 Java 版本为 21。本机 PowerShell 可用 `$env:JAVA_HOME = 'D:\Android\jbr'` 切换，其他机器请使用自己的 JDK 21 路径。
+在含父 `pom.xml` 的项目根目录运行以下命令。先检查 `mvn -version` 输出中的 `Java version` 是否为 21；如版本不同，将 `JAVA_HOME` 指向已安装的 JDK 21 后再构建。
 
 ```powershell
 mvn -version
@@ -35,7 +35,7 @@ mvn -pl minispring-tests -am "-Dtest=VenueServiceTest,VenueContainerIntegrationT
 mvn -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationIntegrationTest,BorrowNotificationTest,SmsNoticeAdapterTest" "-Dsurefire.failIfNoSpecifiedTests=false" clean test
 ```
 
-两条命令均包含 `clean`。筛选参数传给整个 Maven reactor，`surefire.failIfNoSpecifiedTests=false` 允许没有对应测试类的前置模块完成构建。运行结果以 `minispring-tests/target/surefire-reports/TEST-*.xml` 为准；运行完整构建后可查看全部 11 个测试类的报告。
+上述两组业务测试均包含在全量的 43 项中。`surefire.failIfNoSpecifiedTests=false` 允许未定义所选测试类的前置模块完成构建。执行全量构建后，11 个测试类的报告位于 `minispring-tests/target/surefire-reports/TEST-*.xml`。
 
 ## 验收项与自动化测试
 
@@ -53,19 +53,19 @@ mvn -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationInte
 | LibraryNotificationIntegrationTest | 2 | T16、T18、L01–L04、L06–L07，邮件和短信各运行一次。借阅代理只执行业务一次，发布时记录可见，拒借后状态、记录、通知和审计数保持原值 |
 | ComponentScanningTest | 4 | 选做 B：扫描指定包及子包，延迟创建，与显式注册共用注册表；真实容器中的 DI、初始化和代理一致，混合注册重名报错 |
 
-本轮在同一台机器先组合四个原 PR，实测 42 项全部通过。最终 `LibraryWorkflowTest` 从 4 项增至 5 项，新增回归用例确保 BORROWED 和 MAINTENANCE 在调用借期策略前就被拒绝。其余测试类数量相同，场地、扫描及邮件/短信的联调断言已加强。
+对已借出或维修中的图书，系统在计算借期前即拒绝请求，图书状态、借阅记录和成功事件数均保持不变。
 
 ## 实现边界
 
 容器支持单线程、按需创建、唯一 public 构造器、singleton/prototype，以及面向业务接口的 JDK 动态代理。组件扫描限于指定包及子包的普通编译目录。业务数据保存在内存中，邮件和短信都由模拟组件处理。使用 `new MiniApplicationContext()` 即可装配实际作用域、代理和统计装饰器。
 
-## 四人功能分工
+## 成员分工与贡献率
 
-| 成员 | 功能 | 原 PR |
-|---|---|---|
-| A 黄钧（组长） | [#1 注册、查找、依赖注入与组件扫描](https://github.com/shmzl1/minispring-project/issues/1) | [#5](https://github.com/shmzl1/minispring-project/pull/5) |
-| B 刘子恒 | [#2 AOP、Bean 访问统计与场地登记](https://github.com/shmzl1/minispring-project/issues/2) | [#7](https://github.com/shmzl1/minispring-project/pull/7) |
-| C 唐丞杰 | [#3 作用域、生命周期、借阅成功事件与短信适配](https://github.com/shmzl1/minispring-project/issues/3) | [#8](https://github.com/shmzl1/minispring-project/pull/8) |
-| D 吴越 | [#4 图书借还与命令队列](https://github.com/shmzl1/minispring-project/issues/4) | [#6](https://github.com/shmzl1/minispring-project/pull/6) |
+| 成员 | 功能与 Issue | 设计职责 | 对应测试 | PR | 贡献率 |
+|---|---|---|---|---|---:|
+| A 黄钧（组长） | [#1 注册、查找、依赖注入与组件扫描](https://github.com/shmzl1/minispring-project/issues/1) | Context 外观统一入口；工厂按定义构造 Bean，显式注册与扫描共用注册表 | T01、T04–T07；重名、构造器异常、选做 B 扫描与注入/初始化/代理 | [#5](https://github.com/shmzl1/minispring-project/pull/5) | 25% |
+| B 刘子恒 | [#2 AOP、Bean 访问统计与场地登记](https://github.com/shmzl1/minispring-project/issues/2) | JDK 代理与日志、计时拦截器链增强业务调用；BeanFactory 装饰器统计外部获取 | T09–T14、V01–V02，覆盖异常传播、计数与场地回执通知 | [#7](https://github.com/shmzl1/minispring-project/pull/7) | 25% |
+| C 唐丞杰 | [#3 作用域、生命周期、借阅成功事件与短信适配](https://github.com/shmzl1/minispring-project/issues/3) | 作用域策略管理实例；观察者同步通知与审计；适配器转换短信接口与失败结果 | T02、T03、T08、T16、T17、L08，覆盖销毁顺序、事件次数与短信失败 | [#8](https://github.com/shmzl1/minispring-project/pull/8) | 25% |
+| D 吴越 | [#4 图书借还与命令队列](https://github.com/shmzl1/minispring-project/issues/4) | 借阅模板协调状态转换、借期策略和写入后发布；命令对象调用借还接口 | T15、T18、L01–L07；选做 A 验证队列顺序、失败后继续和最终业务状态 | [#6](https://github.com/shmzl1/minispring-project/pull/6) | 25% |
 
-最终合并、干净构建和打包属于小组收尾，不计入 A 的个人工作量。接口约定与初始验收计划见[阶段一设计与测试计划](docs/design-test-plan.md)。
+四人贡献率合计 100%。接口约定与验收计划见[阶段一设计与测试计划](docs/design-test-plan.md)。
