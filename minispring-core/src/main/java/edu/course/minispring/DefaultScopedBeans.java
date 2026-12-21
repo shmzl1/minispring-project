@@ -7,7 +7,6 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -76,21 +75,23 @@ public final class DefaultScopedBeans implements ScopedBeans {
                 }
             }
         }
-        var callbacks = Arrays.stream(targetType.getMethods())
-                .filter(method -> !method.isBridge() && method.isAnnotationPresent(annotation))
-                .toList();
-        if (callbacks.isEmpty()) {
-            return null;
+        Method callback = null;
+        for (Method method : targetType.getMethods()) {
+            if (!method.isAnnotationPresent(annotation)) {
+                continue;
+            }
+            if (Modifier.isStatic(method.getModifiers())
+                    || method.getParameterCount() != 0 || method.getReturnType() != void.class) {
+                throw new IllegalStateException(description + " must be a public no-argument void instance method");
+            }
+            // A visibility bridge may be the only public view of an inherited callback.
+            // After validating void(), equal names identify the same virtual method.
+            if (callback != null && !callback.getName().equals(method.getName())) {
+                throw new IllegalStateException("Multiple " + description + " methods");
+            }
+            callback = method;
         }
-        if (callbacks.size() > 1) {
-            throw new IllegalStateException("Multiple " + description + " methods");
-        }
-        Method callback = callbacks.getFirst();
-        if (Modifier.isStatic(callback.getModifiers())
-                || callback.getParameterCount() != 0 || callback.getReturnType() != void.class) {
-            throw new IllegalStateException(description + " must be a public no-argument void instance method");
-        }
-        return new LifecycleCallback(callback, description);
+        return callback == null ? null : new LifecycleCallback(callback, description);
     }
 
     private static void invokeCallback(LifecycleCallback callback, Object target) {

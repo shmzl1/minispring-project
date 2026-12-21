@@ -3,6 +3,7 @@ package edu.course.tests;
 import edu.course.minispring.BeanDefinition;
 import edu.course.minispring.DefaultScopedBeans;
 import edu.course.minispring.JdkProxyFactory;
+import edu.course.minispring.MiniApplicationContext;
 import edu.course.minispring.ProxyFactory;
 import edu.course.minispring.ScopeType;
 import edu.course.minispring.annotation.Destroy;
@@ -14,6 +15,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -23,6 +25,53 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 class ScopedBeansTest {
     private static final ProxyFactory NO_PROXY = target -> target;
+
+    @Test
+    void inheritedPublicCallbacksRunOnceForSingletonWithPackagePrivateBase() {
+        PublicChild bean;
+        try (var context = new MiniApplicationContext()) {
+            context.register("child", PublicChild.class, ScopeType.SINGLETON);
+            context.start();
+            bean = context.getBean(PublicChild.class);
+            assertSame(bean, context.getBean("child"));
+            assertEquals(0, bean.destroyCalls);
+        }
+        assertAll(() -> assertEquals(1, bean.initCalls, "inherited @Init"),
+                () -> assertEquals(1, bean.destroyCalls, "inherited @Destroy"));
+    }
+
+    @Test
+    void singletonKeepsItsInjectedPrototypeAndCloseDestroysNeitherPrototype() {
+        LifecycleProbe injected;
+        LifecycleProbe separate;
+        try (var context = new MiniApplicationContext()) {
+            context.register("request", LifecycleProbe.class, ScopeType.PROTOTYPE);
+            context.register("client", PrototypeClient.class, ScopeType.SINGLETON);
+            context.start();
+            PrototypeClient client = context.getBean(PrototypeClient.class);
+            injected = client.request();
+            separate = context.getBean(LifecycleProbe.class);
+            assertNotSame(injected, separate);
+            assertSame(injected, context.getBean(PrototypeClient.class).request());
+            assertEquals(1, injected.initCalls);
+            assertEquals(1, separate.initCalls);
+        }
+        assertEquals(0, injected.destroyCalls);
+        assertEquals(0, separate.destroyCalls);
+    }
+
+    @Test
+    void inheritedCallbacksAreCheckedForMultiplicityAndSignature() {
+        try (var context = new MiniApplicationContext()) {
+            context.register("multiple", ChildWithTwoInitializers.class, ScopeType.SINGLETON);
+            context.register("invalid", ChildWithInvalidInitializer.class, ScopeType.SINGLETON);
+            context.start();
+            var multiple = assertThrows(IllegalStateException.class, () -> context.getBean("multiple"));
+            assertTrue(multiple.getMessage().contains("Multiple @Init"));
+            var invalid = assertThrows(IllegalStateException.class, () -> context.getBean("invalid"));
+            assertTrue(invalid.getMessage().contains("public no-argument void instance method"));
+        }
+    }
 
     @Test
     void singletonCachesTheJdkProxyAndDestroysTheTarget() {
@@ -178,6 +227,43 @@ class ScopedBeansTest {
             assertTrue(failure.getMessage().contains("@Destroy callback for bean 'badDestroy' must be public"));
         }
     }
+
+    static class LifecycleProbe {
+        int initCalls;
+        int destroyCalls;
+
+        public LifecycleProbe() {}
+
+        @Init
+        public void initialize() {
+            initCalls++;
+        }
+
+        @Destroy
+        public void destroy() {
+            destroyCalls++;
+        }
+    }
+
+    public static final class PublicChild extends LifecycleProbe {}
+
+    public static final class ChildWithTwoInitializers extends LifecycleProbe {
+        @Init
+        public void prepare() {
+            fail("The conflicting callbacks must be detected before execution");
+        }
+    }
+
+    static class InvalidInitializer {
+        @Init
+        public void initialize(String argument) {
+            fail("A callback with parameters must not run");
+        }
+    }
+
+    public static final class ChildWithInvalidInitializer extends InvalidInitializer {}
+
+    public record PrototypeClient(LifecycleProbe request) {}
 
     record InvalidProxyBean(List<String> trace) {
         @Init
