@@ -1,4 +1,4 @@
-# 阶段一 · 设计与测试计划
+# MiniSpring 设计与测试计划
 
 ## 问题模型
 
@@ -16,9 +16,9 @@
 | 借 BORROWED 或 MAINTENANCE 图书 | 拒借，状态、记录数、成功事件数保持原值 | L03、L04 |
 | 归还 BORROWED 图书 | 转 AVAILABLE，可再次借出；其他状态归还报错，保留原状态 | L05、补充异常 |
 
-## 结构模型与并行接口
+## 结构模型与模块接口
 
-两个 demo 分别依赖 core；tests 的测试类可引用三个模块。core 仅使用 JDK，业务类只依赖框架公开 API 和注解。服务、策略、发布器和监听器由容器管理。Book、请求、借阅记录和事件是普通领域数据。
+两个 demo 分别依赖 core；tests 的测试类可引用三个模块。core 仅使用 JDK，业务类只依赖框架公开 API 和注解。服务、策略、发布器和监听器由容器管理。图书的状态由 LibraryRepository 按书号保存。借阅记录和事件由业务代码直接创建。
 
 | 模块与包 | 接口归属与交接 |
 |---|---|
@@ -28,7 +28,7 @@
 | core · `edu.course.minispring.annotation` | A 维护 @Qualifier、@Component；B 维护 @Monitored；C 维护 @Init、@Destroy。均为运行时注解。 |
 | venue · `edu.course.venue` | B 实现 VenueOperations 的 reserve 和 getRegisteredCount。场地模块独立装配本模块的模拟通知实现。 |
 | library · `edu.course.library` | D 维护 LibraryOperations、BorrowerType，C 维护 BorrowEventPublisher、BorrowSucceededEvent 与 NoticeSender。D 在成功写入记录后调用一次 `publish(BorrowSucceededEvent)`。事件携带 borrowerId、borrowerType、bookId、loanDays。C 同步通知并审计，测试以 borrowerId 作为模拟收件人。 |
-| tests · `edu.course.tests` | 各成员在 minispring-tests/src/test/java 下用独立的 *Test 类编写对应编号的用例。可用接口替身独立测试，跨模块装配待相关 PR 合入后运行。 |
+| tests · `edu.course.tests`、`edu.course.library` | 测试位于 `minispring-tests/src/test/java`。单元测试隔离验证各组件，场地、图书与扫描集成测试使用正式容器、作用域和代理。 |
 
 ### A 的实现与对接
 
@@ -38,7 +38,7 @@
 
 显式注册和目录扫描都写入 `BeanDefinitionRegistry`。一次扫描中的名称冲突会使整批定义放弃写入，保留扫描前的注册表。扫描器只加载类元数据，构造、初始化和代理都由取用时的同一路径触发。
 
-B、C 的实现合入后，可使用下面的装配表达式。四个参数分别提供作用域、代理、装饰器构造方法和该装饰器的快照方法。组员按原定接口和构造方法实现即可。当前分支的测试在相同位置注入测试替身。
+`new MiniApplicationContext()` 使用以下默认装配。四个参数分别提供作用域、代理、装饰器构造方法和该装饰器的快照方法。独立测试也可在此处传入测试替身。
 
 ```java
 new MiniApplicationContext(new DefaultScopedBeans(), new JdkProxyFactory(),
@@ -47,14 +47,14 @@ new MiniApplicationContext(new DefaultScopedBeans(), new JdkProxyFactory(),
 
 ## 执行模型
 
-1. A 的 register 或 scan 在 NEW 状态向同一注册表写入定义。start 转 RUNNING。首次外部 getBean 经 B 的统计装饰器进入底层工厂，选定义后进入 C 的作用域；命中单例时直接返回最终引用。
-2. 缓存未命中时，A 的创建回调记录路径、读取唯一 public 构造器，递归解析各参数并构造目标。A→B→A 报完整路径，finally 恢复路径。C 校验受管回调签名，在原始目标上执行 @Init，再生成代理并登记成功单例。若初始化已成功，但代理创建失败或作用域在创建中关闭，立即销毁待登记的单例并报告原错误。prototype 每次执行创建流程。
-3. 每次代理调用独立推进 MethodInvocation。被监控的借阅实现依次经过日志进入、开始计时、模板调用状态对象及借期策略、写记录和发布事件、结束计时、日志退出。通知监听器通过 NoticeSender 调模拟邮件或短信适配器。业务抛异常时两层 finally 执行，调用者收到原异常。
-4. close 进入关闭状态，逆序对已成功创建的单例原始目标调用 @Destroy，个别失败继续并报告。清除引用，再次 close 安全；prototype 的释放归调用方。
+1. 仅 NEW 时允许 register 和 scan。start 进入 RUNNING。外部 getBean 先经过统计装饰器，底层工厂检查状态并选定定义。DefaultBeanFactory.resolve 检查当前路径是否已含该名称，再压入名称并调用 scopes.get。即使命中单例缓存，也会在返回时由 finally 弹出本层名称。
+2. 单例未命中或请求原型时，作用域调用构造回调。工厂查找唯一 public 构造器，按类型或限定名递归取得依赖。环路 A → B → A 在重复入栈前报错。构造完成后校验生命周期方法，在原始目标上调用 @Init，再生成代理并保存成功单例的两个引用。代理失败时清理已初始化的单例。单例持有构造时注入的原型，后续获取该单例时仍复用这一引用。
+3. 每次受 @Monitored 增强的调用独立推进 MethodInvocation，未标注的方法直接调用目标。日志包围计时，目标借阅方法先检查状态，再计算借期、保存记录并发布事件。邮件装配绑定 EmailNoticeSender，短信装配另注册 LegacySmsClient 并绑定 SmsNoticeAdapter。两层 finally 在异常路径依次结束计时、退出日志，原异常向上传播。
+4. close 先关闭容器。单例按成功初始化的逆序对原始目标调用 @Destroy，回调失败后继续清理，最终清空实例引用并报告异常。重复关闭安全，原型由调用方释放。
 
-## 验收计划
+## 验收计划与实测
 
-以下均为待开发用例。业务验收对照任务书 B01–B07、V01–V02、L01–L08。
+2026-12-21 使用 Windows 11、Maven 3.9.16、JDK 21.0.10 和 JUnit Jupiter 5.11.4 执行 `mvn clean verify`。11 个测试类共 48 项通过，失败、错误和跳过均为 0。[README](../README.md) 列出逐类结果和场地 4 项、图书 13 项的独立命令。下表保留阶段一验收编号，结合最终实现核对 B01–B07、V01–V02、L01–L08。
 
 | 编号 | 成员 | 操作与预期 |
 |---|---|---|
@@ -65,14 +65,14 @@ new MiniApplicationContext(new DefaultScopedBeans(), new JdkProxyFactory(),
 | T05 | A 黄钧 | 两个同类型候选且无限定时报歧义 |
 | T06 | A 黄钧 | 精确限定成功；限定名缺失、类型不兼容分别失败 |
 | T07 | A 黄钧 | A→B→A 含完整路径，失败后创建标记复位 |
-| T08 | C 唐丞杰 | 计数并记录回调顺序，单例逆序销毁，重复 close 不重复释放 |
+| T08 | C 唐丞杰 | 继承的合法回调各执行一次，拒绝非法或重复回调，单例逆序销毁，重复 close 不重复释放 |
 | T09 | B 刘子恒 | log-enter → timer-start → target → timer-end → log-exit，目标一次 |
 | T10 | B 刘子恒 | 目标抛运行时异常，检查异常身份与两层退出轨迹 |
-| T11 | B 刘子恒 | 经业务接口注入仍增强，按代理实现类获取时报类型错误 |
+| T11 | B 刘子恒 | 经业务接口注入仍增强，按目标 Bean 的具体实现类获取时报类型错误 |
 | T12 | B 刘子恒 | 两次外部成功、一次失败，快照为 3/2/1，原异常传播 |
 | T13 | B 刘子恒 | 一次外部获取触发递归装配，只计一次；代理和作用域语义保留 |
-| T14 | B 刘子恒 | V01 登记 A-801/教学楼 201，记录、回执、发送给小林的内容及次数正确；V02 两次获取同一代理 |
-| T15 | D 吴越 | L01–L05 核对借期、三状态借还、拒绝前后记录数与事件数 |
+| T14 | B 刘子恒 | V01 登记 A-801/教学楼 201，记录、回执、发送给小林的内容及次数正确；V02 连续两次按接口获取同一代理且统计为 2/2/0 |
+| T15 | D 吴越 | L01–L05 在同一容器核对学生与教师借不同书、借期和独立归还；检查三状态借还及拒借前后的记录数和事件数 |
 | T16 | C 唐丞杰 | 一次成功令通知、审计各收到一次；拒借不发布 |
 | T17 | C 唐丞杰 | 适配器转发收件人、完整消息且只调用一次；L08 将 false 映射为明确异常 |
 | T18 | D 吴越 | L06 经接口代理借阅，目标一次；L07 换装短信仍发送一次，核对收件人与消息，并回归邮件装配 |
@@ -82,7 +82,3 @@ new MiniApplicationContext(new DefaultScopedBeans(), new JdkProxyFactory(),
 **选做 A（D）。** 入队借阅、重复借阅、归还、再次借阅，断言按序得到成功/失败/成功/成功，最终 BORROWED、两条记录、两次成功事件。
 
 **选做 B（A）。** 包及子包的直接 @Component 类默认单例；断言扫描只注册定义，首次获取才注入、初始化并增强，与显式注册一致。混合来源同名报错，start 后扫描报错。
-
-## 后续交付
-
-各成员在 PR 附上对应测试、复现命令、实际输出、模式的关键方法和取舍，分别提供个人总结。A 汇总十一处必做模式、四张核心图、两条设计决策与 AI 使用说明，按实际完成情况填贡献率。两套业务完成后补 README 的业务命令与限制，干净构建后再制作最终 DOCX 和 ZIP。

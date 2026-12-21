@@ -22,18 +22,22 @@
 运行全部模块的构建与测试。
 
 ```powershell
-mvn -o -B clean verify
+mvn clean verify
 ```
 
 单独复现图书借还、命令队列及通知联调。
 
 ```powershell
-mvn -o -B -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+mvn -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" clean test
 ```
 
-首次下载依赖时去掉 `-o`。JUnit 报告位于 `minispring-tests/target/surefire-reports`。
+JUnit 报告位于 `minispring-tests/target/surefire-reports`。
 
-## 实测与验收
+## 最终验收
+
+2026-12-21 在 Windows 11、JDK 21.0.10、Maven 3.9.16 和 JUnit Jupiter 5.11.4 下复测，完整构建 48 项通过。借还与命令 5 项、通知装配 3 项，共 8 项通过，失败、错误、跳过均为 0。新增的同容器用例让学生借 B1、教师借 B2，核对 14 天、30 天、两笔记录和两次通知与审计。归还 B1 后 B2 仍为 BORROWED。
+
+## 早期主分支实测
 
 2026-12-16 在 `main` 提交 `6c17963` 上，使用 Windows 11、Oracle JDK 25（编译目标 Java 21）和 Maven 3.9.16 复测。全项目 43 项通过，其中借还与队列 5 项、邮件和短信联调各 1 项。
 
@@ -43,6 +47,8 @@ mvn -o -B -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificati
 [INFO] Tests run: 43, Failures: 0, Errors: 0, Skipped: 0
 [INFO] BUILD SUCCESS
 ```
+
+## 验收映射
 
 | 用例 | 实测结果 |
 |---|---|
@@ -66,4 +72,4 @@ mvn -o -B -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificati
 
 拒借时也有类似的问题。即使没有新增记录，程序仍可能多算了一次借期。主分支的回归用例把借期策略换成一旦调用就报错的实现，验证了流程在状态检查处停止。这两组测试让我更清楚地理解了失败处理的范围。一次拒借应当结束当前借阅流程，队列仍要继续处理下一条命令。
 
-个人贡献率为 25%，与[《MiniSpring 项目设计文档》](./MiniSpring项目设计文档.docx)第十二节的小组确认结果一致。
+个人贡献率为 25%，与《MiniSpring 项目设计文档》第十二节的小组确认结果一致。
