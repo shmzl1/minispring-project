@@ -3,6 +3,7 @@ package edu.course.library;
 import edu.course.minispring.Context;
 import edu.course.minispring.JdkProxyFactory;
 import edu.course.minispring.MiniApplicationContext;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -71,7 +72,7 @@ class LibraryNotificationIntegrationTest {
             assertEquals(BookState.BORROWED, repository.stateOf("B1"));
             assertEquals(BookState.MAINTENANCE, repository.stateOf("B2"));
             assertEquals(List.of(expectedEvent), audit.events());
-            String expectedMessage = "借阅成功：图书 B1，借期 %d 天".formatted(loanDays);
+            String expectedMessage = sms ? "借阅成功：图书 B1，借期 30 天" : "借阅成功：图书 B1，借期 14 天";
             if (sms) {
                 assertEquals(List.of(new LegacySmsClient.TextMessage("reader-1", expectedMessage)),
                         context.getBean(LegacySmsClient.class).attempts());
@@ -79,6 +80,42 @@ class LibraryNotificationIntegrationTest {
                 assertEquals(List.of(new EmailNoticeSender.Email("reader-1", expectedMessage)),
                         context.getBean(EmailNoticeSender.class).sentEmails());
             }
+        }
+    }
+
+    @Test
+    void studentAndTeacherBorrowDifferentBooksInTheSameContext() {
+        try (var context = new MiniApplicationContext()) {
+            registerBeans(context, false);
+            context.start();
+            var library = context.getBean(LibraryOperations.class);
+            var books = context.getBean(LibraryRepository.class);
+            var publisher = context.getBean(DefaultBorrowEventPublisher.class);
+            var audit = context.getBean(AuditListener.class);
+            publisher.addListener(context.getBean(NoticeListener.class));
+            publisher.addListener(audit);
+            books.addBook("B1", BookState.AVAILABLE);
+            books.addBook("B2", BookState.AVAILABLE);
+
+            library.borrow("student-1", BorrowerType.STUDENT, "B1");
+            library.borrow("teacher-2", BorrowerType.TEACHER, "B2");
+            assertEquals(BookState.BORROWED, books.stateOf("B1"));
+            assertEquals(BookState.BORROWED, books.stateOf("B2"));
+
+            assertEquals(List.of(
+                    new BorrowRecord("student-1", BorrowerType.STUDENT, "B1", 14),
+                    new BorrowRecord("teacher-2", BorrowerType.TEACHER, "B2", 30)), books.records());
+            assertEquals(List.of(
+                    new BorrowSucceededEvent("student-1", BorrowerType.STUDENT, "B1", 14),
+                    new BorrowSucceededEvent("teacher-2", BorrowerType.TEACHER, "B2", 30)), audit.events());
+            assertEquals(List.of(
+                    new EmailNoticeSender.Email("student-1", "借阅成功：图书 B1，借期 14 天"),
+                    new EmailNoticeSender.Email("teacher-2", "借阅成功：图书 B2，借期 30 天")),
+                    context.getBean(EmailNoticeSender.class).sentEmails());
+
+            library.returnBook("B1");
+            assertEquals(BookState.AVAILABLE, books.stateOf("B1"));
+            assertEquals(BookState.BORROWED, books.stateOf("B2"));
         }
     }
 
