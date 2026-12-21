@@ -13,7 +13,7 @@ public abstract class BorrowWorkflow implements LibraryOperations {
         rules = Map.of(BorrowerType.STUDENT, student, BorrowerType.TEACHER, teacher);
     }
 
-    /** 先由当前状态决定能否借出，再计算借期并保存记录，最后执行成功钩子。 */
+    /** 先由当前状态决定能否借出，再计算借期并保存记录，最后执行借阅成功回调。 */
     @Override
     @Monitored
     public final void borrow(String borrowerId, BorrowerType borrowerType, String bookId) {

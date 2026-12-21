@@ -1,5 +1,6 @@
 package edu.course.library;
 
+import java.util.Locale;
 import java.util.Objects;
 
 public final class NoticeListener implements BorrowEventListener {
@@ -11,7 +12,8 @@ public final class NoticeListener implements BorrowEventListener {
 
     @Override
     public void onBorrowSucceeded(BorrowSucceededEvent event) {
-        String message = "借阅成功：图书 %s，借期 %d 天".formatted(event.bookId(), event.loanDays());
+        String message = String.format(Locale.ROOT, "借阅成功：图书 %s，借期 %d 天",
+                event.bookId(), event.loanDays());
         sender.send(event.borrowerId(), message);
     }
 }
