@@ -18,6 +18,7 @@ public class ComponentScanningTest {
     public record Client(Greeting greeting) {}
     public record RequestsImplementation(ScannedGreeting greeting) {}
 
+    // 验证自动扫描和容器启动不会提前触发类初始化，直到首次获取 Bean 时才进行初始化。
     @Test
     void scanAndStartLeaveClassInitializationUntilFirstLookup() {
         try (var ctx = new MiniApplicationContext()) {
@@ -29,6 +30,8 @@ public class ComponentScanningTest {
         }
     }
 
+    // 分别通过自动扫描和手动注册创建两个容器，验证两种方式具有一致的依赖注入、
+    // 单例复用、初始化和动态代理效果，并验证 JDK 代理只能按其兼容类型获取和注入。
     @Test
     void scannedAndExplicitDefinitionsShareInjectionInitializationAndExposedProxy() {
         try (var fromScan = new MiniApplicationContext(); var fromRegister = new MiniApplicationContext()) {
@@ -52,6 +55,7 @@ public class ComponentScanningTest {
         }
     }
 
+    // 验证扫描器只注册直接标注 @Component 且符合实例化条件的具体类，排除未标注的类、抽象类和接口。
     @Test
     void onlyDirectlyAnnotatedConcreteClassesAreRegistered() {
         try (var ctx = new MiniApplicationContext()) {
@@ -65,6 +69,8 @@ public class ComponentScanningTest {
         }
     }
 
+    // 验证自动扫描与手动注册共用同一个注册表，无论注册顺序如何，重名均抛出异常，
+    // 保留原有定义，并保证扫描发生冲突时整批新增定义均不写入。
     @Test
     void mixedDefinitionSourcesRejectDuplicateNamesInEitherOrder() {
         try (var ctx = new MiniApplicationContext()) {

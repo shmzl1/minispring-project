@@ -85,8 +85,12 @@ class VenueContainerIntegrationTest {
             context.register("venueClient", VenueClient.class, ScopeType.SINGLETON);
             context.start();
 
-            VenueOperations venue = context.getBean(VenueClient.class).venue;
+            VenueOperations venue = context.getBean(VenueOperations.class);
+            VenueOperations again = context.getBean(VenueOperations.class);
+            assertSame(venue, again);
+            assertEquals(new BeanAccessStats(2, 2, 0), context.getBeanAccessStats());
             assertTrue(Proxy.isProxyClass(venue.getClass()));
+            assertSame(venue, context.getBean(VenueClient.class).venue);
             assertSame(venue, context.getBean("venueService"));
 
             System.setOut(capture);
@@ -101,7 +105,7 @@ class VenueContainerIntegrationTest {
             assertEquals(List.of("log-enter", "timer-start", "timer-end", "log-exit"), trace);
             assertEquals(List.of("模拟邮件发送给 小林：" + receipt),
                     output.toString(StandardCharsets.UTF_8).lines().toList());
-            assertEquals(new BeanAccessStats(2, 2, 0), context.getBeanAccessStats());
+            assertEquals(new BeanAccessStats(4, 4, 0), context.getBeanAccessStats());
         }
     }
 
