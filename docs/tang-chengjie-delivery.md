@@ -12,35 +12,17 @@
 
 受管的回调必须是 public、无参、返回 void 的实例方法。单例在完成初始化并取得对外引用后才入缓存，关闭时按登记逆序清理原始对象。若初始化已经成功，但代理创建失败或创建期间发生关闭，立即销毁待登记的单例。清理异常附到原失败上。原型由调用方管理释放。通知发生在借阅记录写入后，通知失败时记录仍可查询。
 
-## 前置与复现
+## 最终验收
 
-B 的代理与统计实现 `be8d376` 已通过 `88b50c6` 合入 `main`。本次联调使用 A 的容器 `7b1660d` 和 D 的借阅流程 `a7da653`。借阅联调用例在两项前置均可用时执行。
-
-在含父 POM 的目录运行 C 对应的测试类。
+2026-12-21 在 Windows 11、JDK 21.0.10、Maven 3.9.16 和 JUnit Jupiter 5.11.4 下复测。以下四个类分别执行 12、3、2、3 项，共 20 项通过，失败、错误、跳过均为 0。
 
 ```powershell
-mvn -pl minispring-tests -am "-Dtest=ScopedBeansTest,BorrowNotificationTest,SmsNoticeAdapterTest,LibraryNotificationIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test
+mvn -pl minispring-tests -am "-Dtest=ScopedBeansTest,BorrowNotificationTest,SmsNoticeAdapterTest,LibraryNotificationIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" clean test
 ```
 
-当 A、D 尚未合入检出的分支时，可用临时克隆复现完整联调。
+新增回归验证了继承的公开回调、非法签名与多个回调的拒绝，以及单例持有初次注入的原型。通知采用 Locale.ROOT 固定借期数字。真实容器还验证了同一容器中借出两本书、只归还 B1 后 B2 仍为 BORROWED，通知和审计各收到两次成功事件。
 
-```powershell
-$miniSpringCheck = Join-Path ([IO.Path]::GetTempPath()) ('minispring-c-' + [Guid]::NewGuid().ToString('N'))
-git clone --branch feat/scope-lifecycle-notification https://github.com/shmzl1/minispring-project.git $miniSpringCheck
-if ($LASTEXITCODE -ne 0) { throw '克隆失败' }
-git -C $miniSpringCheck merge --no-commit --no-ff 7b1660d a7da653
-if ($LASTEXITCODE -ne 0) { throw '合并联调前置失败' }
-Push-Location -LiteralPath $miniSpringCheck
-try {
-    mvn clean verify
-} finally {
-    Pop-Location
-}
-```
-
-JUnit 报告位于 `minispring-tests/target/surefire-reports`。
-
-## 实测与验收
+## 功能分支及早期联调记录
 
 在 Windows 11、Eclipse Adoptium JDK 21.0.7 和 Maven 3.9.16 上运行 `mvn -o -B clean verify`。C 分支单独构建时 19 项通过，缺少 A 或 D 的联调用例有 4 条跳过记录。与 A、D 发布的代码合起来构建后，42 项全部通过。
 
@@ -55,6 +37,8 @@ C 分支
 [INFO] BUILD SUCCESS
 ```
 
+## 验收映射
+
 | 用例 | 实际验证 |
 |---|---|
 | T02、T03 | 单例复用同一真实 JDK 代理，原型每次得到独立代理。初始化先于代理创建。 |
@@ -65,3 +49,5 @@ C 分支
 ## 个人总结
 
 作用域既要管理业务拿到的引用，也要管理原始 Bean 的资源。复查时发现，初始化已经成功，代理仍可能失败，因此缓存提交和异常清理需要分别处理。用真实借阅入口同时检查记录、事件和通知，才能验证成功路径的顺序以及拒绝路径的副作用。
+
+小组确认的个人贡献率为 25%。[PR #8](https://github.com/shmzl1/minispring-project/pull/8)
