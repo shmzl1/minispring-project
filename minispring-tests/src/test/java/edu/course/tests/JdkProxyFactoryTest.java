@@ -8,6 +8,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
@@ -70,6 +71,7 @@ class JdkProxyFactoryTest {
 
     private Logger recordingLogger() {
         Logger logger = Logger.getAnonymousLogger();
+        logger.setLevel(Level.INFO);
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override

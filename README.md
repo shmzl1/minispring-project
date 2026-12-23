@@ -4,11 +4,12 @@ MiniSpring 是一个使用 JDK 21 实现的教学用 IoC/AOP 容器。场地登�
 
 ## 构建与验收
 
-2026-12-21 在 Windows 11、Maven 3.9.16、JetBrains JDK 21.0.10 环境中运行 `mvn clean verify`，父工程和四个子模块均为 `SUCCESS`。Surefire 记录 **48 项执行、48 项通过，失败 0、错误 0、跳过 0**。
+2026-12-23 在 Windows 11、Maven 3.9.16、JetBrains JDK 21.0.10 环境中运行 `mvn clean verify`，父工程和四个子模块均为 `SUCCESS`。Surefire 记录 **48 项执行、48 项通过，失败 0、错误 0、跳过 0**。
 
-在含父 `pom.xml` 的项目根目录运行以下命令。先检查 `mvn -version` 输出中的 `Java version` 是否为 21；如版本不同，将 `JAVA_HOME` 指向已安装的 JDK 21 后再构建。
+在 Windows PowerShell 中进入含父 `pom.xml` 的工程根目录。使用 JDK 21 和 Maven 3.9，确保 `JAVA_HOME` 与 `PATH` 中的 Java 指向同一 JDK。先核对下面两条版本命令都显示 Java 21，再运行构建。首次构建需要访问 Maven 依赖仓库。
 
 ```powershell
+java -version
 mvn -version
 mvn clean verify
 ```
@@ -35,7 +36,17 @@ mvn -pl minispring-tests -am "-Dtest=VenueServiceTest,VenueContainerIntegrationT
 mvn -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationIntegrationTest,BorrowNotificationTest,SmsNoticeAdapterTest" "-Dsurefire.failIfNoSpecifiedTests=false" clean test
 ```
 
-上述两组业务测试均包含在全量的 48 项中。`surefire.failIfNoSpecifiedTests=false` 允许未定义所选测试类的前置模块完成构建。执行全量构建后，11 个测试类的报告位于 `minispring-tests/target/surefire-reports/TEST-*.xml`。
+两组业务测试均属于全量 48 项。`surefire.failIfNoSpecifiedTests=false` 让没有匹配测试类的前置模块继续构建，也可能使筛选名写错时构建仍成功。每次运行后、下次 `clean` 前，请在 `minispring-tests/target/surefire-reports/` 核对本轮 `TEST-*.xml` 的类名与用例数。场地应有 2 个类，图书应有 4 个类。
+
+## ar-EG 地区复验
+
+在同一工程根目录运行以下命令，双引号将两个 JVM 属性一起传给 Surefire。
+
+```powershell
+mvn "-DargLine=-Duser.language=ar -Duser.country=EG" clean verify
+```
+
+本次 11 份 XML 的 `properties` 均记录 `user.language=ar` 和 `user.country=EG`。48 项全部通过，通知正文中的借期仍为 `14` 和 `30`。参数只对本次测试 JVM 生效。
 
 ## 验收项与自动化测试
 
@@ -47,7 +58,7 @@ mvn -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationInte
 | MetricsBeanFactoryTest             |    1 | T12 按名称和类型获取共两次成功、一次失败，快照为 3/2/1                                                                                            |
 | VenueContainerIntegrationTest      |   3 | T11、T13、T14、V01–V02 连续两次按接口获取同一代理，快照 2/2/0；注入与按名再取后为 4/4/0，监控及邮件各执行一次                                  |
 | VenueServiceTest                   |    1 | T14、V01 在通知回调中核对已保存的记录、接收者、回执内容与次数                                                                                     |
-| LibraryWorkflowTest                |    5 | T15、L01–L05 两类借期、三种状态与归还；拒借前不计算借期。选做 A 验证入队无副作用，四条命令依次成功、失败、成功、成功，最终两条记录与两次成功事件 |
+| LibraryWorkflowTest                |    5 | T15、L01–L05 两类借期、三种状态与归还；状态拒借时不计算借期。选做 A 验证入队无副作用，四条命令依次成功、失败、成功、成功，最终两条记录与两次成功事件 |
 | BorrowNotificationTest             |   3 | T16 同步通知和审计、通知失败仍审计，另测 ar-EG 格式环境下借期仍使用 ASCII 数字                                                                  |
 | SmsNoticeAdapterTest               |    2 | T17、L07、L08 第三方收件人、完整消息与调用次数；返回 false 时抛出可识别的通知异常                                                                 |
 | LibraryNotificationIntegrationTest |   3 | T16、T18、L01–L04、L06–L07 邮件及短信装配各 1 项，同容器双书借还 1 项。记录先于事件，拒借没有新增通知或审计                                   |
@@ -68,6 +79,6 @@ mvn -pl minispring-tests -am "-Dtest=LibraryWorkflowTest,LibraryNotificationInte
 | C 唐丞杰       | [#3 作用域、生命周期、借阅成功事件与短信适配](https://github.com/shmzl1/minispring-project/issues/3) | 作用域策略管理实例；观察者同步通知与审计；适配器转换短信接口与失败结果   | T02、T03、T08、T16、T17、L08，覆盖销毁顺序、事件次数与短信失败    | [#8](https://github.com/shmzl1/minispring-project/pull/8) |    25% |
 | D 吴越         | [#4 图书借还与命令队列](https://github.com/shmzl1/minispring-project/issues/4)                       | 借阅模板协调状态转换、借期策略和写入后发布；命令对象调用借还接口         | T15、T18、L01–L07；选做 A 验证队列顺序、失败后继续和最终业务状态 | [#6](https://github.com/shmzl1/minispring-project/pull/6) |    25% |
 
-个人交付说明分别经 [PR #10](https://github.com/shmzl1/minispring-project/pull/10)（黄钧）和 [PR #9](https://github.com/shmzl1/minispring-project/pull/9)（吴越）补充。四人贡献率合计 100%。[设计与测试计划](docs/design-test-plan.md) 记录模块边界、计算规则和执行路径。
+四人贡献率合计 100%。个人定向测试依次为 14、9、20、8 项。唐丞杰与吴越的筛选都包含 `LibraryNotificationIntegrationTest` 的 3 项，按测试用例去重后共 48 项。[设计与测试计划](docs/design-test-plan.md) 记录模块边界、计算规则和执行路径。
 
-个人交付说明：[黄钧](docs/huang-jun-delivery.md)、[刘子恒](docs/liu-ziheng-delivery.md)、[唐丞杰](docs/tang-chengjie-delivery.md)、[吴越](docs/wu-yue-delivery.md)。
+个人交付说明：[黄钧](docs/huang-jun-delivery.md)（[PR #10](https://github.com/shmzl1/minispring-project/pull/10)）、[刘子恒](docs/liu-ziheng-delivery.md)、[唐丞杰](docs/tang-chengjie-delivery.md)、[吴越](docs/wu-yue-delivery.md)（[PR #9](https://github.com/shmzl1/minispring-project/pull/9)）。
