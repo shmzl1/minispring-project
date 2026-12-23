@@ -19,14 +19,14 @@
 
 ## 复现与实测
 
-在含父 POM 的项目根目录运行以下命令。
+在含父 `pom.xml` 的工程根目录用 PowerShell 执行。先确认 Maven 使用 JDK 21。
 
 ```powershell
 mvn -version
 mvn -pl minispring-tests -am "-Dtest=ContainerInjectionTest,ComponentScanningTest" "-Dsurefire.failIfNoSpecifiedTests=false" clean test
 ```
 
-2026-12-21 在 Windows 11、JetBrains JDK 21.0.10、Maven 3.9.16 和 JUnit Jupiter 5.11.4 下复测。两份 Surefire 报告记录 `ContainerInjectionTest` 10 项、`ComponentScanningTest` 4 项，合计 14 项全部通过。
+2026-12-23 在 Windows 11、JetBrains JDK 21.0.10、Maven 3.9.16 和 JUnit Jupiter 5.11.4 下复测。两份 Surefire 报告记录 `ContainerInjectionTest` 10 项、`ComponentScanningTest` 4 项，合计 14 项全部通过。这 14 项包含在全量 48 项中。全量及 ar-EG 复验命令见 [README](../README.md)。
 
 ```text
 [INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0
